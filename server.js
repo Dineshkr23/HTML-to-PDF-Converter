@@ -1778,6 +1778,18 @@ const generatePDF = async (htmlContent) => {
   return pdfBuffer;
 };
 
+// Cloudflare and the Coolify proxy end TLS in front of this app, so
+// req.protocol says "http" even when the caller used https. Take the scheme
+// from Cloudflare's CF-Visitor or X-Forwarded-Proto so links stay https:
+// zoho-email-service rejects http attachment links. Direct calls keep theirs.
+const linkScheme = (req) => {
+  if (/"scheme"\s*:\s*"https"/i.test(req.get("cf-visitor") || "")) {
+    return "https";
+  }
+  const forwarded = (req.get("x-forwarded-proto") || "").split(",")[0].trim();
+  return forwarded.toLowerCase() === "https" ? "https" : req.protocol;
+};
+
 // Handle PDF generation requests
 const handlePDFRequest = async (req, res, generateHTMLFunction) => {
   const data = req.body;
@@ -1797,7 +1809,7 @@ const handlePDFRequest = async (req, res, generateHTMLFunction) => {
     fs.writeFileSync(pdfPath, pdfBuffer);
 
     return res.json({
-      url: `${req.protocol}://${req.get("host")}/pdfs/${pdfId}`,
+      url: `${linkScheme(req)}://${req.get("host")}/pdfs/${pdfId}`,
     });
   } catch (error) {
     console.log("Error generating PDF:", error);
